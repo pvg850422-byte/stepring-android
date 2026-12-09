@@ -1,6 +1,8 @@
 package hu.stepring
 
 import android.os.Bundle
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -24,6 +26,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.aggregate.AggregateRequest
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.records.StepsRecord
@@ -71,16 +74,50 @@ private fun StepRingApp(){
  suspend fun refreshSteps(){
   try{
    val client=HealthConnectClient.getOrCreate(context)
+   val granted=client.permissionController.getGrantedPermissions()
+   val readSteps=HealthPermission.getReadPermission(StepsRecord::class)
+   if(readSteps !in granted){connected=false;status="A lépések olvasásához engedélyezd a hozzáférést.";return}
    val zone=ZonedDateTime.now().zone
    val start=ZonedDateTime.now().toLocalDate().atStartOfDay(zone).toInstant()
-   val result=client.readRecords(ReadRecordsRequest(recordType=StepsRecord::class,timeRangeFilter=TimeRangeFilter.between(start,Instant.now())))
-   val total=result.records.sumOf{it.count}.toInt()
-   steps=total;persist(newSteps=total);connected=true;status="Adatok frissítve · ma"
-  }catch(_:Exception){status="Nem sikerült beolvasni. Ellenőrizd a Health Connectet."}
+   val result=client.aggregate(AggregateRequest(
+    metrics=setOf(StepsRecord.COUNT_TOTAL),
+    timeRangeFilter=TimeRangeFilter.between(start,Instant.now())
+   ))
+   val total=(result[StepsRecord.COUNT_TOTAL]?:0L).toInt()
+   steps=total;persist(newSteps=total);connected=true;status="Sikeres kapcsolat · adatok frissítve"
+  }catch(e:Exception){
+   connected=false
+   status=when(e){
+    is SecurityException -> "Nincs engedély a lépésszám olvasásához. Engedélyezd a Health Connectben."
+    else -> "Nem sikerült adatot olvasni: ellenőrizd a Health Connect beállításait."
+   }
+  }
  }
  val permissionLauncher=rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()){granted->
-  if(HealthPermission.getReadPermission(StepsRecord::class) in granted)scope.launch{refreshSteps()}
-  else status="A lépések olvasásához engedély szükséges."
+  val readSteps=HealthPermission.getReadPermission(StepsRecord::class)
+  if(readSteps in granted)scope.launch{refreshSteps()}
+  else {connected=false;status="Az engedélykérést elutasítottad. A Health Connectben később is engedélyezheted."}
+ }
+ fun connectHealth(){
+  when(HealthConnectClient.getSdkStatus(context,HealthConnectClient.DEFAULT_PROVIDER_PACKAGE_NAME)){
+   HealthConnectClient.SDK_AVAILABLE -> scope.launch{
+    try{
+     val client=HealthConnectClient.getOrCreate(context)
+     val readSteps=HealthPermission.getReadPermission(StepsRecord::class)
+     val granted=client.permissionController.getGrantedPermissions()
+     if(readSteps in granted)refreshSteps()
+     else permissionLauncher.launch(setOf(readSteps))
+    }catch(_:Exception){status="Nem sikerült elérni a Health Connectet. Ellenőrizd, hogy engedélyezve van-e."}
+   }
+   HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> {
+    status="A Health Connect frissítést igényel. Nyisd meg a Play Áruházat a frissítéshez."
+    try{context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("market://details?id=com.google.android.apps.healthdata")))}catch(_:Exception){}
+   }
+   else -> {
+    status="A Health Connect nem érhető el. Android 13 vagy régebbi rendszeren telepítsd a Play Áruházból."
+    try{context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata")))}catch(_:Exception){}
+   }
+  }
  }
  LaunchedEffect(Unit){persist()}
  MaterialTheme(colorScheme=darkColorScheme(background=Bg,surface=Panel,primary=Accent,onBackground=MainText,onSurface=MainText)){
@@ -120,10 +157,7 @@ private fun StepRingApp(){
      InfoTile("HÁTRALÉVŐ",NumberFormat.getIntegerInstance(Locale("hu","HU")).format(remaining),Warm,Modifier.weight(1f))
     }
     Spacer(Modifier.height(18.dp))
-    Button(onClick={
-     if(HealthConnectClient.getSdkStatus(context)==HealthConnectClient.SDK_AVAILABLE)permissionLauncher.launch(setOf(HealthPermission.getReadPermission(StepsRecord::class)))
-     else status="Telepítsd vagy frissítsd a Health Connect alkalmazást."
-    },colors=ButtonDefaults.buttonColors(containerColor=Accent,contentColor=Bg),shape=RoundedCornerShape(16.dp),modifier=Modifier.fillMaxWidth().height(54.dp)){
+    Button(onClick={connectHealth()},colors=ButtonDefaults.buttonColors(containerColor=Accent,contentColor=Bg),shape=RoundedCornerShape(16.dp),modifier=Modifier.fillMaxWidth().height(54.dp)){
      Text(if(connected)"Lépésszám frissítése" else "Health Connect csatlakoztatása",fontWeight=FontWeight.Bold,fontSize=15.sp)
     }
     Spacer(Modifier.height(8.dp));Text(status,color=Muted,fontSize=11.sp)
