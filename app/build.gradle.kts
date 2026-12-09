@@ -5,7 +5,7 @@ plugins {
 }
 android {
     namespace = "hu.stepring"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         applicationId = "hu.stepring"
         minSdk = 26
