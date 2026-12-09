@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">StepRing</string>
+    <string name="widget_description">Napi lépésszám és célkövető gyűrű</string>
+</resources>
