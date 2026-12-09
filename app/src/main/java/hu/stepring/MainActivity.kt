@@ -26,7 +26,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.health.connect.client.HealthConnectClient
-import androidx.health.connect.client.aggregate.AggregateRequest
+import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.records.StepsRecord
@@ -99,7 +99,7 @@ private fun StepRingApp(){
   else {connected=false;status="Az engedélykérést elutasítottad. A Health Connectben később is engedélyezheted."}
  }
  fun connectHealth(){
-  when(HealthConnectClient.getSdkStatus(context,HealthConnectClient.DEFAULT_PROVIDER_PACKAGE_NAME)){
+  when(HealthConnectClient.getSdkStatus(context,"com.google.android.apps.healthdata")){
    HealthConnectClient.SDK_AVAILABLE -> scope.launch{
     try{
      val client=HealthConnectClient.getOrCreate(context)
